@@ -1,0 +1,33 @@
+# Jenkins controller for this repo's Jenkinsfile. Setup steps: docs/deployment.md
+#   docker compose -f ci/jenkins/compose.yaml up -d --build    (run `minikube start` first)
+#   http://localhost:8081
+
+name: jenkins
+
+services:
+  jenkins:
+    build: .
+    image: campus-explorer-jenkins
+    ports:
+      - "8081:8080"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      # Pipeline `docker` commands run against the host's Docker daemon ("Docker outside of Docker").
+      - /var/run/docker.sock:/var/run/docker.sock
+    # The socket is root:root 660 on Docker Desktop. On a Linux host, set DOCKER_GID to the docker group's id.
+    group_add:
+      - "${DOCKER_GID:-0}"
+    networks:
+      - default
+      - minikube
+    restart: unless-stopped
+
+networks:
+  # Created by `minikube start --driver=docker`. Joining it lets kubectl reach the API server at https://<minikube ip>:8443.
+  minikube:
+    external: true
+
+volumes:
+  # Fixed name, so an existing Jenkins home (from `docker run -v jenkins_home:/var/jenkins_home ...`) is reused.
+  jenkins_home:
+    name: jenkins_home

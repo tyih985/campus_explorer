@@ -1,0 +1,12 @@
+# `kubectl apply -k k8s/` deploys the :latest images.
+# The Jenkinsfile runs `kustomize edit set image` first, so each deploy uses that commit's sha-<commit> tag.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - backend.yaml
+  - frontend.yaml
+images:
+  - name: ghcr.io/tyih985/campus_explorer-backend
+    newTag: latest
+  - name: ghcr.io/tyih985/campus_explorer-frontend
+    newTag: latest

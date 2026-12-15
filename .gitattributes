@@ -1,0 +1,2 @@
+# Shell scripts must keep LF endings or bash fails on the trailing \r (core.autocrlf would convert them on Windows).
+*.sh text eol=lf
