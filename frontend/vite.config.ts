@@ -1,21 +1,24 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import react from "@vitejs/plugin-react";
+import { defineConfig, loadEnv } from "vite";
 
 // https://vite.dev/config/
-export default defineConfig({
-	plugins: [react()],
-	server: {
-		host: true,
-		port: 5173,
-		// proxy /api/* to the backend service (docker service name 'backend' in compose)
-		proxy: {
-			// mirrors the nginx behavior in prod: /api/query -> /query on backend
-			'/api': {
-				target: 'http://backend:4321', // CHANGE TO 'http://localhost:4321' IF RUNNING LOCAL DEV INSTEAD OF DOCKER COMPOSE
-				changeOrigin: true,
-				secure: false,
-				rewrite: (path) => path.replace(/^\/api/, '')
-			}
-		}
-	}
-})
+export default defineConfig(({ mode }) => {
+	// "" prefix: also read non-VITE_ vars such as API_PROXY_TARGET (set to http://backend:4321 by compose.yaml).
+	const env = loadEnv(mode, ".", "");
+
+	return {
+		plugins: [react()],
+		server: {
+			host: true,
+			port: 5173,
+			proxy: {
+				// Mirrors nginx in prod: /api/query -> <backend>/query
+				"/api": {
+					target: env.API_PROXY_TARGET || "http://localhost:4321",
+					changeOrigin: true,
+					rewrite: (path) => path.replace(/^\/api/, ""),
+				},
+			},
+		},
+	};
+});

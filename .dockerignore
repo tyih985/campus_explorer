@@ -1,12 +1,18 @@
+# Build context for the backend image only; the frontend builds from ./frontend with its own .dockerignore.
+.git
+.idea
+.vscode
 node_modules
 dist
-frontend/node_modules
-frontend/dist
-.vscode
-.idea
-.gitignore
+coverage
 .nyc_output
+data
+frontend
+ci
+docs
+k8s
+Jenkinsfile
+compose*.yaml
+*.md
 *.log
-test
-Dockerfile.dev
-Dockerfile.prod
+.env
