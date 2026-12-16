@@ -1,0 +1,19 @@
+# Production-like stack: `docker compose -f compose.prod.yaml up --build -d`, then open http://localhost:8080
+# Same images CI builds: the frontend is static files served by nginx, which proxies /api/* to the backend.
+# The backend port is not published; reach the API through http://localhost:8080/api/... as the browser does.
+
+# Separate project name, so this stack and the dev stack (compose.yaml) don't replace each other's containers.
+name: campus_explorer_prod
+
+services:
+  backend:
+    build: .
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped

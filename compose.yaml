@@ -1,0 +1,42 @@
+# Development stack: `docker compose up --watch`
+#   frontend (Vite + HMR)  http://localhost:5173
+#   backend  (ts-node)     http://localhost:4321
+# Compose watch copies edits into the containers: frontend changes hot-reload, backend changes restart the server,
+# and package.json/package-lock.json changes rebuild the image.
+
+services:
+  backend:
+    build:
+      context: .
+      target: dev
+    ports:
+      - "4321:4321"
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./src
+          target: /app/src
+        - action: rebuild
+          path: package.json
+        - action: rebuild
+          path: package-lock.json
+
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    ports:
+      - "5173:5173"
+    environment:
+      API_PROXY_TARGET: http://backend:4321
+    depends_on:
+      - backend
+    develop:
+      watch:
+        - action: sync
+          path: ./frontend/src
+          target: /app/src
+        - action: rebuild
+          path: ./frontend/package.json
+        - action: rebuild
+          path: ./frontend/package-lock.json

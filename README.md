@@ -4,217 +4,68 @@
 
 [Video Demo](https://www.youtube.com/watch?v=YIxMDEBNB6k)
 
-UBC Campus Explorer helps visualize routes and walking distances between classes on campus. This README explains how to run the project three different ways: locally, via Docker Compose, or deploying using Kubernetes + Jenkins CI/CD.
+UBC Campus Explorer shows walking routes and times between classrooms on campus. Pick 2–5 rooms, then click a pair in the Walking Distances table to draw the fastest route on the map.
+
+- `frontend/` React + Vite + Tailwind app; the map and walking directions come from Mapbox.
+- `src/` Express + TypeScript query server (originally the UBC CPSC 310 "InsightUBC" project). It stores datasets of course sections or campus rooms and answers JSON queries over them.
 
 ---
 
 ## Table of Contents
-- [Prerequisites](#prerequisites)  
-- [Run Locally (development)](#run-locally-development)  
-- [Docker Compose (dev vs prod)](#docker-compose-dev-vs-prod)  
-- [Build and Push Docker Images (GHCR)](#build-and-push-docker-images-ghcr)  
-- [Kubernetes Deployment (minikube)](#kubernetes-deployment-minikube)  
-- [Jenkins CI/CD Setup](#jenkins-cicd-setup)  
+- [Prerequisites](#prerequisites)
+- [Run with Docker Compose (recommended)](#run-with-docker-compose-recommended)
+- [Run locally without Docker](#run-locally-without-docker)
+- [Production-like stack](#production-like-stack)
+- [Datasets](#datasets)
+- [CI/CD (Jenkins + minikube)](#cicd-jenkins--minikube)
 
 ---
 
 ## Prerequisites
-- Node.js (tested with v23.x) — installs npm
+- Docker Desktop (or Docker Engine with Compose v2.22+)
+- Node.js 24 (only needed to run without Docker; see `.nvmrc`)
+
+## Run with Docker Compose (recommended)
 ```
-node --version
-npm --version
+docker compose up --build --watch
 ```
+- Frontend: http://localhost:5173 (Vite, with hot reload)
+- Backend: http://localhost:4321
 
-- Docker (desktop or engine)  
-- Docker Compose (modern CLI `docker compose` or `docker-compose`)  
-- minikube (if using Kubernetes locally)  
-- kubectl (local testing/debug)  
-- Jenkins (for CI/CD), with Docker CLI available to the Jenkins node  
-- GitHub Container Registry (GHCR) Personal Access Token  
+`--watch` copies your edits into the running containers: frontend changes hot-reload, backend changes in `src/` restart the server, and `package.json` changes rebuild the image. The `rooms` dataset the app needs is preloaded. Stop with `Ctrl+C`, or `docker compose down`.
 
----
-
-## Run Locally (development)
-
-**IMPORTANT:** to run locally (without Docker Compose), you must change the `target` in `backend\vite.config.ts` from `http://backend:4321` to `http://localhost:4321`.
-
-1. Clone the repo and install dependencies:
+## Run locally without Docker
 ```
-git clone https://github.com/tyih985/campus_explorer.git
-cd campus_explorer
 npm install
-cd frontend
-npm install
+cd frontend && npm install
 ```
+1. Seed the `rooms` dataset (once; see [Datasets](#datasets)):
+   ```
+   mkdir -p data && cp datasets/rooms.json data/cm9vbXM.json
+   ```
+2. Start the backend (repo root): `npm run start`
+3. Start the frontend (`frontend/`): `npm run dev`, then open http://localhost:5173
 
-2. Run frontend
-```
-# in frontend/
-npm run dev
-```
+The Vite dev server forwards `/api/*` to `http://localhost:4321` (Docker Compose points it at the `backend` container instead via `API_PROXY_TARGET`).
 
-3. Run backend:
-```
-# back in project root
-npm run start
-```
+Backend checks: `npm test`, `npx tsc`, `npm run lint:check`, `npm run prettier:check`. Note that `npm test` wipes `data/`, so seed again afterwards.
+Frontend checks: `npm run lint`, `npm run build`.
 
-4. Add the Dataset
+## Production-like stack
+```
+docker compose -f compose.prod.yaml up --build -d
+```
+Open http://localhost:8080. The frontend is a static build served by nginx, which proxies `/api/*` to the backend; the backend port is not published. Stop with `docker compose -f compose.prod.yaml down`.
 
-The application requires a dataset (`campus.zip`) from the `/data` folder. Add it via HTTP PUT to the backend using Postman or curl:
+## Datasets
+The backend persists each dataset as `data/<base64url(id)>.json`. That directory is runtime state and is not committed. The frontend queries a rooms dataset with the id `rooms`.
 
-**Using Postman:**
-- Method: PUT  
-- URL: `http://localhost:4321/dataset/:id/rooms` 
-- Body: Select binary and upload `campus.zip`  
+- `datasets/rooms.json` is the parsed `rooms` dataset. Docker images copy it to `data/cm9vbXM.json` (`cm9vbXM` is base64url for `rooms`), so the app works immediately.
+- `datasets/campus.zip` is the raw source data. To re-import it, use the API instead of seeding:
+  ```
+  curl -X PUT --data-binary @datasets/campus.zip http://localhost:4321/dataset/rooms/rooms
+  ```
+  Parsing looks up each building's coordinates on the CPSC 310 geolocation server (`cs310.students.cs.ubc.ca`), so this needs that server to be reachable. The PUT is rejected if a `rooms` dataset already exists; remove it first with `curl -X DELETE http://localhost:4321/dataset/rooms`.
 
-**Using curl:**
-```
-curl -X PUT --data-binary @data/campus.zip http://localhost:4321/dataset/:id/rooms
-```
-
-_Replace `:id` with a dataset identifier (e.g., rooms)._
-
----
-
-## Docker Compose (dev vs prod)
-- `docker-compose.dev.yml` (development):
-  - mounts source as volumes (changes apply live)
-  - hot reload enabled
-- `docker-compose.prod.yml` (production-like):
-  - builds static assets
-  - frontend served via nginx
-  - smaller optimized images
-
-Start dev stack:
-```
-docker compose -f docker-compose.dev.yml up --build
-```
-Start prod stack:
-```
-docker compose -f docker-compose.prod.yml up --build -d
-```
-Stop:
-```
-docker compose down
-```
-
----
-
-## Build and Push Docker Images (GHCR)
-This repo’s pipeline builds two images (backend & frontend). Example manual steps:
-
-Build:
-```
-docker build -f Dockerfile.prod -t ghcr.io/<GHCR_USER>/campus_explorer-backend:sha-<COMMIT> .
-docker build -f frontend/Dockerfile.prod -t ghcr.io/<GHCR_USER>/campus_explorer-frontend:sha-<COMMIT> ./frontend
-```
-
-Login and push:
-```
-echo <GHCR_TOKEN> | docker login ghcr.io -u <GHCR_USER> --password-stdin
-docker push ghcr.io/<GHCR_USER>/campus_explorer-backend:sha-<COMMIT>
-docker push ghcr.io/<GHCR_USER>/campus_explorer-frontend:sha-<COMMIT>
-# optionally tag and push 'latest'
-docker tag ghcr.io/<GHCR_USER>/campus_explorer-backend:sha-<COMMIT> ghcr.io/<GHCR_USER>/campus_explorer-backend:latest
-docker push ghcr.io/<GHCR_USER>/campus_explorer-backend:latest
-```
-- GHCR token: create a GitHub PAT with package write/read permissions for GHCR (and any repo scope needed if images are in private org repos). Store this token securely in Jenkins credentials or your local docker credential store.
-
----
-
-## Kubernetes Deployment (minikube)
-This section assumes you are using minikube locally and want the Jenkins pipeline to talk to your minikube cluster.
-- IMPORTANT: Do not commit `jenkins-kubeconfig` or any file containing the token to source control. Keep it only in Jenkins Credentials (Secret file).
-
-1. Start minikube
-```
-minikube start --driver=docker
-minikube ip
-# note the IP, e.g. 192.168.49.2
-```
-
-2. Create a Jenkins serviceaccount & grant RBAC (development)
-On your host (PowerShell or bash):
-PowerShell:
-```
-kubectl create namespace jenkins
-kubectl create serviceaccount jenkins -n jenkins
-kubectl create clusterrolebinding jenkins-cluster-admin --clusterrole=cluster-admin --serviceaccount=jenkins:jenkins
-```
-
-bash:
-```
-kubectl create namespace jenkins
-kubectl create serviceaccount jenkins -n jenkins
-kubectl create clusterrolebinding jenkins-cluster-admin \
-  --clusterrole=cluster-admin \
-  --serviceaccount=jenkins:jenkins
-```
-
-3. Create a long-lived token for Jenkins to use
-
-PowerShell:
-```
-kubectl -n jenkins create token jenkins --duration=87600h
-# copy the printed token to use in kubeconfig
-```
-
-bash:
-```
-kubectl -n jenkins create token jenkins --duration=87600h
-```
-4. Create a `jenkins-kubeconfig` for Jenkins (use the template in the project repo)
-```
-apiVersion: v1
-kind: Config
-clusters:
-- name: minikube
-  cluster:
-    insecure-skip-tls-verify: true
-    server: https://<MINIKUBE_IP>:8443
-contexts:
-- name: jenkins@minikube
-  context:
-    cluster: minikube
-    user: jenkins
-current-context: jenkins@minikube
-users:
-- name: jenkins
-  user:
-    token: <TOKEN>
-```
-- Replace `<TOKEN>` with a token generated with `kubectl -n jenkins create token jenkins --duration=87600h`
-- Replace `<MINIKUBE_IP>` with the output from `minikube ip`
-- NOTE: Minikube’s IP and cluster certs can change after minikube delete/recreate or host restarts. If you recreate minikube you must regenerate the kubeconfig (update <MINIKUBE_IP> and token or CA as needed)
-
-5. Upload kubeconfig to Jenkins as a Secret file
-- Jenkins → Credentials → (choose domain) → Add Credentials
-- Kind: Secret file
--  ID: `jenkins-kubeconfig-file` (this is exact ID expected by the Jenkinsfile)
-- Upload the `jenkins-kubeconfig` file you made
-
-6. Ensure GHCR credentials exist in Jenkins
-- Kind: Username with password
-- Username: `<GHCR_USERNAME>`
-- Password: `<GHCR_PAT>`
-- ID: `ghcr-creds`
-
-## Jenkins CI/CD Setup
-1. Create a Jenkins Pipeline job and point it at your GitHub repo. Ensure it uses the Jenkinsfile in the repo
-2. Add Jenkins Credentials:
-	- Secret file with ID `jenkins-kubeconfig-file` (upload the kubeconfig from above)
- 	- Username+password with ID `ghcr-creds` (GHCR user & PAT)
-5. Ensure the Jenkins node/agent has Docker CLI and can run containers and reach the minikube Docker network
-
-- (Optional) Add a GitHub webhook:
-	- GitHub repo → Settings → Webhooks → add http://<JENKINS_HOST>/github-webhook/
-	- In Jenkins job: enable GitHub hook trigger for GITScm polling.
-	- This gives near-instant CI/CD. Otherwise Poll SCM (cron) also works.
-
-6. Run the job. Check the Validate kubeconfig (quick test) stage output — it should print cluster-info and pods from inside the kubectl container. If that passes, the Deploy stage will run kubectl set image on your backend and frontend Deployments.
-
-Finally, retrieve the externally reachable URL for the frontend service (provided by minikube) by running:
-```
-minikube service frontend --url
-```
+## CI/CD (Jenkins + minikube)
+The `Jenkinsfile` tests both apps, builds and pushes images to GHCR, and deploys them to a local minikube cluster with the manifests in `k8s/`. The Jenkins controller itself is defined in `ci/jenkins/`. See [docs/deployment.md](docs/deployment.md) for setup.
