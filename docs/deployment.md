@@ -22,24 +22,25 @@ The Jenkins container runs builds through the host's Docker daemon, and it joins
 ## Prerequisites
 - Docker Desktop, [minikube](https://minikube.sigs.k8s.io/), and `kubectl` on your machine
 - A GitHub personal access token (classic) with `write:packages` for pushing to GHCR
-- Git Bash (or any bash) to run `ci/jenkins/create-kubeconfig.sh`
+- Git Bash to run `ci/jenkins/create-kubeconfig.sh`. WSL's bash won't work: it can't see the Windows `kubectl`.
 
 ## 1. Start minikube
 ```
 minikube start --driver=docker
 ```
-This also creates the `minikube` Docker network that Jenkins joins.
+This also creates the `minikube` Docker network that Jenkins joins. A `Failing to connect to https://registry.k8s.io/` warning is harmless as long as the pods start later: the app's images come from GHCR.
 
 ## 2. Create Jenkins' cluster credentials
 ```
 bash ci/jenkins/create-kubeconfig.sh
 ```
+That's from Git Bash. In PowerShell, `bash` opens WSL instead, so call Git Bash directly:
+```
+& "C:\Program Files\Git\bin\bash.exe" ci/jenkins/create-kubeconfig.sh
+```
 The script uses your own kubectl context to apply [`ci/jenkins/rbac.yaml`](../ci/jenkins/rbac.yaml). That file creates a `jenkins` ServiceAccount allowed to manage only Deployments and Services in the `default` namespace. The script then writes `ci/jenkins/kubeconfig`, which contains the account's token, the cluster CA, and `https://<minikube ip>:8443`. The file is gitignored; never commit it.
 
 Rerun the script whenever you recreate minikube or its IP changes, then re-upload the file (step 4).
-
-> Upgrading from the old setup? It bound the ServiceAccount to `cluster-admin` and skipped TLS verification. Remove that binding with:
-> `kubectl delete clusterrolebinding jenkins-cluster-admin`
 
 ## 3. Start Jenkins
 ```
@@ -47,7 +48,7 @@ docker compose -f ci/jenkins/compose.yaml up -d --build
 ```
 - UI: http://localhost:8081
 - The image ([`ci/jenkins/Dockerfile`](../ci/jenkins/Dockerfile)) is Jenkins LTS plus the Docker CLI, buildx, `kubectl` and `kustomize`. Keep `KUBECTL_VERSION` within one minor version of your cluster (`kubectl version` shows both).
-- Jenkins data lives in the `jenkins_home` volume. If you already have one from an earlier `docker run -v jenkins_home:...`, it's reused and your jobs and credentials carry over. Remove the old container first (`docker rm -f jenkins`); the volume is kept.
+- Jenkins data lives in the `jenkins_home` volume. If you already have one from an earlier `docker run -v jenkins_home:...`, it's reused and your jobs and credentials carry over. Remove the old container first (`docker rm -f jenkins`); the volume is kept. Compose then warns that the volume "already exists but was not created by Docker Compose", which is expected.
 - On first start, unlock Jenkins with the password from `docker compose -f ci/jenkins/compose.yaml exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword`, and choose **Install suggested plugins**.
 
 ## 4. Add credentials
@@ -57,6 +58,8 @@ docker compose -f ci/jenkins/compose.yaml up -d --build
 |---|---|---|
 | `ghcr-creds` | Username with password | GitHub username + the PAT |
 | `jenkins-kubeconfig-file` | Secret file | `ci/jenkins/kubeconfig` from step 2 |
+
+If the credential already exists (for example, after recreating minikube), click it, then **Update → Replace** and pick the new file.
 
 ## 5. Create the pipeline job
 **New Item → Pipeline**. Under *Pipeline*, choose **Pipeline script from SCM**: Git, this repo's URL, branch `*/main`, script path `Jenkinsfile`.
@@ -68,7 +71,7 @@ Run **Build Now**. When the Deploy stage passes:
 ```
 minikube service frontend --url
 ```
-The frontend Service is a NodePort (30080). nginx in the frontend pod proxies `/api/*` to the `backend` Service.
+On Windows with the Docker driver, this command keeps a tunnel open, so leave its terminal running while you use the app. The frontend Service is a NodePort (30080). nginx in the frontend pod proxies `/api/*` to the `backend` Service.
 
 ## Notes
 - **Old cluster won't start** (`K8S_APISERVER_MISSING: apiserver process never appeared`): the kubelet's client certificate expires a year after the cluster is created. Recreate the cluster with `minikube delete && minikube start --driver=docker`, then redo steps 2 and 4 (the IP, token and CA all change).
