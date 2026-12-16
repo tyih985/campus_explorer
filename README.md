@@ -1,71 +1,90 @@
 # UBC Campus Explorer
 
-<img width="2542" height="1193" alt="Screenshot 2025-09-08 010043" src="https://github.com/user-attachments/assets/feab1a25-dea7-4dbb-bb5b-af1d2782564a" />
+A web app that shows walking routes and times between classrooms at UBC. It started as a UBC
+CPSC 310 course project in 2025: the query server is the course's "InsightUBC" project, and the
+map frontend is built on top of it.
 
-[Video Demo](https://www.youtube.com/watch?v=YIxMDEBNB6k)
+<img alt="The UBC campus map with a pin on every building and the 19-minute walking route from Allard Hall to the Osborne Centre drawn in purple" src="docs/screenshots/route-alrd-osbo.png">
 
-UBC Campus Explorer shows walking routes and times between classrooms on campus. Pick 2–5 rooms, then click a pair in the Walking Distances table to draw the fastest route on the map.
+[Video demo](https://www.youtube.com/watch?v=YIxMDEBNB6k)
 
-- `frontend/` React + Vite + Tailwind app; the map and walking directions come from Mapbox.
-- `src/` Express + TypeScript query server (originally the UBC CPSC 310 "InsightUBC" project). It stores datasets of course sections or campus rooms and answers JSON queries over them.
+## Features
 
----
+- **Walking times between rooms.** Pick 2 to 5 of the 364 classrooms, and the Walking Distances
+  table lists the walking time between every pair, from Mapbox's walking directions.
+- **Routes on the map.** Click a pair to draw its fastest walking route, and click it again to hide
+  it. Two rooms in the same building count as a 2-minute walk.
+- **Every building on the map.** There's a pin on each of the 44 buildings; click one to see its
+  name.
+- **Room details.** Selecting a room shows its building's full name, its address and how many seats
+  it has.
+- **Favourites.** Heart a room to keep it in the Favourites tab. Favourites last until you reload
+  the page.
 
-## Table of Contents
-- [Prerequisites](#prerequisites)
-- [Run with Docker Compose (recommended)](#run-with-docker-compose-recommended)
-- [Run locally without Docker](#run-locally-without-docker)
-- [Production-like stack](#production-like-stack)
-- [Datasets](#datasets)
-- [CI/CD (Jenkins + minikube)](#cicd-jenkins--minikube)
+<img alt="A closer view of the campus map: the 11-minute walking route from Ponderosa Commons to the Woodward building" src="docs/screenshots/route-pcoh-wood.png">
 
----
+## Getting started
 
-## Prerequisites
-- Docker Desktop (or Docker Engine with Compose v2.22+)
-- Node.js 24 (only needed to run without Docker; see `.nvmrc`)
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
-## Run with Docker Compose (recommended)
-```
+```bash
 docker compose up --build --watch
 ```
-- Frontend: http://localhost:5173 (Vite, with hot reload)
-- Backend: http://localhost:4321
 
-`--watch` copies your edits into the running containers: frontend changes hot-reload, backend changes in `src/` restart the server, and `package.json` changes rebuild the image. The `rooms` dataset the app needs is preloaded. Stop with `Ctrl+C`, or `docker compose down`.
+Open http://localhost:5173. The rooms dataset is preloaded, so the app works right away. `--watch`
+copies your edits into the running containers: frontend changes hot-reload, and backend changes in
+`src/` restart the server.
 
-## Run locally without Docker
+To run without Docker, you need [Node.js](https://nodejs.org) 24 (see `.nvmrc`):
+
+```bash
+npm install && (cd frontend && npm install)
+mkdir -p data && cp datasets/rooms.json data/cm9vbXM.json
+npm run start                  # backend on :4321
+cd frontend && npm run dev     # frontend on :5173, in a second terminal
 ```
-npm install
-cd frontend && npm install
+
+## Commands
+
+| Command                                             | What it does                                                 |
+| --------------------------------------------------- | ------------------------------------------------------------ |
+| `docker compose up --build --watch`                 | Run the app in development (Vite on :5173, backend on :4321) |
+| `docker compose -f compose.prod.yaml up --build -d` | Run the production build on :8080, served by nginx           |
+| `docker build --target test .`                      | Backend checks: type-check and the mocha test suite          |
+| `docker build --target test frontend`               | Frontend checks: ESLint and type-check                       |
+
+## Deployment
+
+The `Jenkinsfile` runs the backend and frontend checks, builds both images, pushes them to
+GitHub's container registry, and deploys them to a local minikube cluster with the Kubernetes
+manifests in `k8s/`. The Jenkins server itself runs in Docker, defined in `ci/jenkins/`. See
+[docs/deployment.md](docs/deployment.md) for the full setup.
+
+## Data
+
+The backend saves each dataset as `data/<base64url(id)>.json`. `datasets/rooms.json` is the
+parsed rooms dataset, which the Docker images copy in as `data/cm9vbXM.json` (base64url for
+`rooms`). `datasets/campus.zip` is the raw source; to re-import it, delete the dataset and upload
+the zip:
+
+```bash
+curl -X DELETE http://localhost:4321/dataset/rooms
+curl -X PUT --data-binary @datasets/campus.zip http://localhost:4321/dataset/rooms/rooms
 ```
-1. Seed the `rooms` dataset (once; see [Datasets](#datasets)):
-   ```
-   mkdir -p data && cp datasets/rooms.json data/cm9vbXM.json
-   ```
-2. Start the backend (repo root): `npm run start`
-3. Start the frontend (`frontend/`): `npm run dev`, then open http://localhost:5173
 
-The Vite dev server forwards `/api/*` to `http://localhost:4321` (Docker Compose points it at the `backend` container instead via `API_PROXY_TARGET`).
+Parsing looks up each building's coordinates on the CPSC 310 geolocation server, so that server has
+to be reachable.
 
-Backend checks: `npm test`, `npx tsc`, `npm run lint:check`, `npm run prettier:check`. Note that `npm test` wipes `data/`, so seed again afterwards.
-Frontend checks: `npm run lint`, `npm run build`.
+## How it works
 
-## Production-like stack
-```
-docker compose -f compose.prod.yaml up --build -d
-```
-Open http://localhost:8080. The frontend is a static build served by nginx, which proxies `/api/*` to the backend; the backend port is not published. Stop with `docker compose -f compose.prod.yaml down`.
+- The React frontend (`frontend/`) loads every room with one JSON query to the backend
+  (`POST /api/query`), then asks the Mapbox Directions API for a walking route between each pair of
+  selected rooms.
+- The backend (`src/`) is an Express and TypeScript query server. It parses zipped datasets of
+  course sections or campus rooms, saves them to disk, and answers JSON queries with filtering,
+  grouping and sorting.
+- `/api/*` reaches the backend through the Vite dev server in development and through nginx in
+  production.
 
-## Datasets
-The backend persists each dataset as `data/<base64url(id)>.json`. That directory is runtime state and is not committed. The frontend queries a rooms dataset with the id `rooms`.
-
-- `datasets/rooms.json` is the parsed `rooms` dataset. Docker images copy it to `data/cm9vbXM.json` (`cm9vbXM` is base64url for `rooms`), so the app works immediately.
-- `datasets/campus.zip` is the raw source data. To re-import it, use the API instead of seeding:
-  ```
-  curl -X PUT --data-binary @datasets/campus.zip http://localhost:4321/dataset/rooms/rooms
-  ```
-  Parsing looks up each building's coordinates on the CPSC 310 geolocation server (`cs310.students.cs.ubc.ca`), so this needs that server to be reachable. The PUT is rejected if a `rooms` dataset already exists; remove it first with `curl -X DELETE http://localhost:4321/dataset/rooms`.
-
-## CI/CD (Jenkins + minikube)
-The `Jenkinsfile` tests both apps, builds and pushes images to GHCR, and deploys them to a local minikube cluster with the manifests in `k8s/`. The Jenkins controller itself is defined in `ci/jenkins/`. See [docs/deployment.md](docs/deployment.md) for setup.
+Built with React, TypeScript, Vite, Tailwind CSS, Mapbox GL JS, Express, Docker, Jenkins and
+Kubernetes.
