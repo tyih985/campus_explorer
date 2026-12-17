@@ -6,8 +6,6 @@ map frontend is built on top of it.
 
 <img alt="The UBC campus map with a pin on every building and the 19-minute walking route from Allard Hall to the Osborne Centre drawn in purple" src="docs/screenshots/route-alrd-osbo.png">
 
-[Video demo](https://www.youtube.com/watch?v=YIxMDEBNB6k)
-
 ## Features
 
 - **Walking times between rooms.** Pick 2 to 5 of the 364 classrooms, and the Walking Distances
